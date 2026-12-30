@@ -7,36 +7,58 @@ data:
   prometheus.yml: |
     global:
       scrape_interval: 15s
+      evaluation_interval: 15s
+
+    alerting:
+      alertmanagers:
+        - static_configs:
+            - targets:
+                - alertmanager.observability.svc.cluster.local:9093
+
+    rule_files:
+      - /etc/prometheus/rules/*.yml
+
     scrape_configs:
       - job_name: "prometheus"
         static_configs:
           - targets: ["localhost:9090"]
 
-      - job_name: "thesis-services"
-        metrics_path: /metrics
+      - job_name: "alertmanager"
         static_configs:
-          - targets: ["api-gateway.thesis-dev.svc.cluster.local:8080"]
-            labels:
-              app_group: "thesis-microservices"
-              service: "api-gateway"
-          - targets: ["auth-service.thesis-dev.svc.cluster.local:8081"]
-            labels:
-              app_group: "thesis-microservices"
-              service: "auth-service"
-          - targets: ["user-service.thesis-dev.svc.cluster.local:8082"]
-            labels:
-              app_group: "thesis-microservices"
-              service: "user-service"
-          - targets: ["product-service.thesis-dev.svc.cluster.local:8083"]
-            labels:
-              app_group: "thesis-microservices"
-              service: "product-service"
-          - targets: ["order-service.thesis-dev.svc.cluster.local:8084"]
-            labels:
-              app_group: "thesis-microservices"
-              service: "order-service"
-          - targets: ["notification-service.thesis-dev.svc.cluster.local:8085"]
-            labels:
-              app_group: "thesis-microservices"
-              service: "notification-service"
+          - targets: ["alertmanager.observability.svc.cluster.local:9093"]
 
+      # Dynamic multi-namespace Kubernetes Pod Service Discovery
+      # Automatically scrapes annotated pods across devsecops-dev, devsecops-staging, devsecops-prod
+      - job_name: "devsecops-microservices"
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names:
+                - devsecops-dev
+                - devsecops-staging
+                - devsecops-prod
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+          - source_labels: [__meta_kubernetes_namespace]
+            action: replace
+            target_label: namespace
+          - source_labels: [__meta_kubernetes_pod_label_environment]
+            action: replace
+            target_label: environment
+          - source_labels: [__meta_kubernetes_pod_label_app]
+            action: replace
+            target_label: service
+          - source_labels: [__meta_kubernetes_pod_name]
+            action: replace
+            target_label: pod

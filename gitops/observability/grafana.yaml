@@ -13,17 +13,51 @@ spec:
       labels:
         app: grafana
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 472
+        fsGroup: 472
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: grafana
           image: grafana/grafana:11.1.4
           ports:
-            - containerPort: 3000
+            - name: http
+              containerPort: 3000
           env:
             - name: GF_PATHS_PROVISIONING
               value: /etc/grafana/provisioning
+            - name: GF_SECURITY_DISABLE_GRAVATAR
+              value: "true"
+            - name: GF_SECURITY_COOKIE_SECURE
+              value: "true"
           envFrom:
             - secretRef:
                 name: grafana-admin
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "192Mi"
+            limits:
+              cpu: "400m"
+              memory: "512Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          readinessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /api/health
+              port: http
+            initialDelaySeconds: 25
+            periodSeconds: 15
           volumeMounts:
             - name: grafana-datasource
               mountPath: /etc/grafana/provisioning/datasources
@@ -33,6 +67,8 @@ spec:
               mountPath: /var/lib/grafana/dashboards
             - name: grafana-dashboard-latency
               mountPath: /var/lib/grafana/dashboards-latency
+            - name: grafana-dashboard-devsecops
+              mountPath: /var/lib/grafana/dashboards-multi-ns
       volumes:
         - name: grafana-datasource
           configMap:
@@ -46,6 +82,9 @@ spec:
         - name: grafana-dashboard-latency
           configMap:
             name: grafana-dashboard-latency
+        - name: grafana-dashboard-devsecops
+          configMap:
+            name: grafana-dashboard-devsecops
 ---
 apiVersion: v1
 kind: Service
@@ -56,5 +95,6 @@ spec:
   selector:
     app: grafana
   ports:
-    - port: 3000
-      targetPort: 3000
+    - name: http
+      port: 3000
+      targetPort: http

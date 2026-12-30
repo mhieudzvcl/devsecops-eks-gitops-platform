@@ -1,0 +1,71 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-rules
+  namespace: observability
+data:
+  devsecops-alerts.yml: |
+    groups:
+      - name: devsecops-availability-and-slo
+        rules:
+          - alert: MicroserviceTargetDown
+            expr: up{job="devsecops-microservices"} == 0
+            for: 1m
+            labels:
+              severity: critical
+              category: availability
+            annotations:
+              summary: "Service {{ $labels.service }} down in {{ $labels.namespace }}"
+              description: "Pod {{ $labels.pod }} in namespace {{ $labels.namespace }} has been unreachable for more than 1 minute."
+
+          - alert: HighHttp5xxErrorRate
+            expr: |
+              (
+                sum by (namespace, service) (rate(app_requests_status_total{status_code=~"5.."}[5m]))
+                /
+                clamp_min(sum by (namespace, service) (rate(app_requests_status_total[5m])), 0.001)
+              ) > 0.05
+            for: 2m
+            labels:
+              severity: critical
+              category: slo
+            annotations:
+              summary: "High 5xx error rate on {{ $labels.service }} ({{ $labels.namespace }})"
+              description: "More than 5% of requests to {{ $labels.service }} in {{ $labels.namespace }} returned 5xx over the last 5 minutes."
+
+          - alert: HighApiAverageLatency
+            expr: |
+              (
+                sum by (namespace, service) (rate(app_request_duration_ms_sum[5m]))
+                /
+                clamp_min(sum by (namespace, service) (rate(app_request_duration_ms_count[5m])), 0.001)
+              ) > 500
+            for: 3m
+            labels:
+              severity: warning
+              category: performance
+            annotations:
+              summary: "Elevated API latency on {{ $labels.service }} ({{ $labels.namespace }})"
+              description: "Average latency exceeded 500ms for 3 minutes."
+
+      - name: devsecops-security-and-resources
+        rules:
+          - alert: ApiGatewayRateLimitSpike
+            expr: sum by (namespace) (increase(app_rate_limit_blocked_total[5m])) > 50
+            for: 1m
+            labels:
+              severity: warning
+              category: security
+            annotations:
+              summary: "Potential abuse / brute-force spike in {{ $labels.namespace }}"
+              description: "API Gateway blocked more than 50 rate-limited requests in 5 minutes in {{ $labels.namespace }}."
+
+          - alert: HighNodeJsHeapMemory
+            expr: nodejs_process_heap_used_bytes > 200000000
+            for: 5m
+            labels:
+              severity: warning
+              category: resources
+            annotations:
+              summary: "High Node.js heap memory on {{ $labels.pod }} ({{ $labels.namespace }})"
+              description: "Heap memory usage exceeded 200MB for 5 consecutive minutes."

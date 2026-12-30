@@ -1,16 +1,24 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: devsecops-eks-gitops-platform
+      app.kubernetes.io/component: observability
+    includeSelectors: false
 resources:
   - namespace.yaml
   - prometheus-rbac.yaml
   - prometheus-config.yaml
+  - prometheus-rules.yaml
   - prometheus.yaml
+  - alertmanager.yaml
   - grafana-datasource.yaml
   - grafana-dashboard-provider.yaml
   - grafana-dashboard-thesis.yaml
+  - grafana-dashboard-latency.yaml
+  - grafana-dashboard-devsecops.yaml
   - grafana.yaml
   - loki.yaml
   - promtail.yaml
   - grafana-secret.yaml
-  - grafana-dashboard-latency.yaml
   - ingress.yaml
