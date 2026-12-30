@@ -24,7 +24,7 @@
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.8",
-    "@nestjs/schematics": "^10.1.4",
+    "@nestjs/schematics": "^12.1.0",
     "@types/node": "^22.10.2",
     "ts-loader": "^9.5.1",
     "ts-node": "^10.9.2",
