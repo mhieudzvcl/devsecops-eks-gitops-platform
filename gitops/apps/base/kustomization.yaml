@@ -7,6 +7,7 @@ labels:
     includeSelectors: false
 resources:
   - serviceaccounts.yaml
+  - network-policies.yaml
   - frontend-web.yaml
   - api-gateway.yaml
   - auth-service.yaml
