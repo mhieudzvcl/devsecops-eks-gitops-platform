@@ -1,6 +1,8 @@
 {
-  "name": "thesis-devsecops-monorepo",
+  "name": "devsecops-eks-gitops-platform",
+  "version": "2.0.0",
   "private": true,
+  "description": "Production-grade DevSecOps + GitOps Multi-Namespace Microservices Platform on AWS EKS",
   "workspaces": [
     "apps/frontend-web",
     "services/*"
@@ -8,7 +10,10 @@
   "scripts": {
     "seed:demo": "node scripts/seed-demo.mjs",
     "test:api": "jest --runInBand",
-    "load:k6": "k6 run tests/load/k6-gateway.js"
+    "load:test": "k6 run tests/load/k6-load-test.js",
+    "load:spike": "k6 run tests/load/k6-spike-test.js",
+    "load:stress": "k6 run tests/load/k6-stress-test.js",
+    "validate:gitops": "powershell -ExecutionPolicy Bypass -File scripts/validate-gitops.ps1"
   },
   "devDependencies": {
     "jest": "^29.7.0",
