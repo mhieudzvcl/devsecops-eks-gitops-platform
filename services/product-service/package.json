@@ -21,7 +21,7 @@
     "class-transformer": "^0.5.1"
   },
   "devDependencies": {
-    "@nestjs/cli": "^10.4.8",
+    "@nestjs/cli": "^12.1.0",
     "@nestjs/schematics": "^10.1.4",
     "@types/node": "^22.10.2",
     "ts-loader": "^9.5.1",
