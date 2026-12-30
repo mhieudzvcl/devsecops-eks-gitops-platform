@@ -11,7 +11,7 @@ COPY index.html vite.config.js ./
 COPY src ./src
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 LABEL org.opencontainers.image.title="frontend-web" \
       org.opencontainers.image.description="Hardened unprivileged Nginx SPA for DevSecOps EKS GitOps Platform" \
       org.opencontainers.image.source="https://github.com/mhieudzvcl/devsecops-eks-gitops-platform"
