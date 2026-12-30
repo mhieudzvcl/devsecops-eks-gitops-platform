@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM node:20.18-alpine AS builder
+FROM node:26.15-alpine AS builder
 WORKDIR /app
 
 COPY package*.json nest-cli.json tsconfig.json ./
@@ -7,7 +7,7 @@ RUN npm install --no-audit --no-fund
 COPY src ./src
 RUN npm run build
 
-FROM node:20.18-alpine AS runtime
+FROM node:26.15-alpine AS runtime
 LABEL org.opencontainers.image.title="api-gateway" \
       org.opencontainers.image.description="Hardened NestJS API Gateway for DevSecOps EKS GitOps Platform" \
       org.opencontainers.image.source="https://github.com/mhieudzvcl/devsecops-eks-gitops-platform"
