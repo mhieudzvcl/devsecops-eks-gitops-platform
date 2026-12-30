@@ -1,0 +1,73 @@
+name: devsecops-gitops-policy-check
+
+on:
+  pull_request:
+    paths:
+      - "gitops/**"
+      - ".github/workflows/gitops-security.yml"
+  push:
+    branches: ["main", "develop"]
+    paths:
+      - "gitops/**"
+      - ".github/workflows/gitops-security.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+jobs:
+  kustomize-and-policy:
+    name: Kustomize Render, Schema & Kyverno Policy Gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Render All Multi-Namespace Kustomize Targets
+        run: |
+          mkdir -p rendered
+          for target in \
+            gitops/apps/overlays/dev \
+            gitops/apps/overlays/staging \
+            gitops/apps/overlays/prod \
+            gitops/security \
+            gitops/observability \
+            gitops/argocd; do
+            name=$(echo "$target" | tr '/' '_')
+            echo "Rendering $target -> rendered/${name}.yaml"
+            kubectl kustomize "$target" > "rendered/${name}.yaml"
+          done
+
+      - name: Validate Kubernetes Schemas (kubeconform)
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar -xz
+          ./kubeconform -summary -ignore-missing-schemas -strict \
+            rendered/gitops_apps_overlays_dev.yaml \
+            rendered/gitops_apps_overlays_staging.yaml \
+            rendered/gitops_apps_overlays_prod.yaml \
+            rendered/gitops_observability.yaml
+
+      - name: Evaluate Kyverno Policies Against Staging & Prod Overlays
+        run: |
+          curl -sSL https://github.com/kyverno/kyverno/releases/download/v1.12.5/kyverno-cli_v1.12.5_linux_x86_64.tar.gz | tar -xz
+          ./kyverno apply gitops/security/kyverno-policies.yaml \
+            --resource rendered/gitops_apps_overlays_staging.yaml \
+            --resource rendered/gitops_apps_overlays_prod.yaml
+
+      - name: Trivy Kubernetes Misconfiguration Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          scan-type: config
+          scan-ref: rendered
+          format: sarif
+          output: trivy-k8s.sarif
+          severity: HIGH,CRITICAL
+
+      - name: Upload Trivy Kubernetes SARIF
+        if: always() && hashFiles('trivy-k8s.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: trivy-k8s.sarif
+          category: trivy-kubernetes

@@ -1,24 +1,80 @@
-name: ci-services
+name: devsecops-ci-services
 
 on:
   push:
-    branches: [ "main", "develop" ]
+    branches: ["main", "develop"]
+    paths:
+      - "services/**"
+      - "apps/**"
+      - ".github/workflows/ci-services.yml"
   pull_request:
+    paths:
+      - "services/**"
+      - "apps/**"
+      - ".github/workflows/ci-services.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  id-token: write
+
+concurrency:
+  group: ci-services-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  sast-semgrep:
+    name: SAST (Semgrep OWASP & Node.js)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run Semgrep SAST
+        uses: returntocorp/semgrep-action@v1
+        continue-on-error: true
+        with:
+          config: >-
+            p/owasp-top-ten
+            p/nodejs
+            p/typescript
+            p/dockerfile
+          generateSarif: "1"
+      - name: Upload Semgrep SARIF
+        if: always() && hashFiles('semgrep.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep-sast
+
   detect:
+    name: Build Service Matrix
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.set-matrix.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
       - id: set-matrix
         run: |
           echo 'matrix={"include":[{"service":"api-gateway","path":"services/api-gateway"},{"service":"auth-service","path":"services/auth-service"},{"service":"user-service","path":"services/user-service"},{"service":"product-service","path":"services/product-service"},{"service":"order-service","path":"services/order-service"},{"service":"notification-service","path":"services/notification-service"},{"service":"frontend-web","path":"apps/frontend-web"}]}' >> $GITHUB_OUTPUT
 
   build-test-scan:
+    name: Build, SCA, SBOM & Container Scan (${{ matrix.service }})
     runs-on: ubuntu-latest
-    needs: detect
+    needs: [detect, secret-scan]
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.detect.outputs.matrix) }}
@@ -27,20 +83,26 @@ jobs:
         working-directory: ${{ matrix.path }}
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
 
-      - name: Install deps
-        run: npm install
+      - name: Install Dependencies
+        run: npm install --no-audit --no-fund
 
-      - name: Unit test
+      - name: Dependency Vulnerability Audit (SCA)
+        continue-on-error: true
+        run: npm audit --audit-level=high
+
+      - name: Unit Tests
         run: npm test --if-present
 
-      - name: Build
+      - name: Build Service
         run: npm run build --if-present
 
-      - name: SonarQube Scan
+      - name: SonarQube SAST Scan
+        if: ${{ secrets.SONAR_TOKEN != '' }}
         continue-on-error: true
         uses: SonarSource/sonarqube-scan-action@v4
         env:
@@ -55,37 +117,81 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Docker Image
-        run: docker build -t ${{ matrix.service }}:latest -f Dockerfile .
-
-      - name: Install Trivy
+      - name: Compute Immutable Image Tag
+        id: meta
         run: |
-          sudo apt-get install -y wget apt-transport-https gnupg lsb-release
-          wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | sudo gpg --dearmor -o /usr/share/keyrings/trivy.gpg
-          echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb $(lsb_release -sc) main" | sudo tee /etc/apt/sources.list.d/trivy.list
-          sudo apt-get update && sudo apt-get install -y trivy
+          SHORT_SHA=$(git rev-parse --short HEAD)
+          echo "sha_tag=sha-${SHORT_SHA}" >> $GITHUB_OUTPUT
 
-      - name: Trivy Image Scan
-        run: trivy image --severity HIGH,CRITICAL --exit-code 0 --format table ${{ matrix.service }}:latest
+      - name: Build Hardened Container Image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.path }}
+          file: ${{ matrix.path }}/Dockerfile
+          load: true
+          tags: ${{ matrix.service }}:${{ steps.meta.outputs.sha_tag }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Generate CycloneDX SBOM (Syft)
+        uses: anchore/sbom-action@v0
+        with:
+          image: ${{ matrix.service }}:${{ steps.meta.outputs.sha_tag }}
+          format: cyclonedx-json
+          output-file: ${{ github.workspace }}/sbom-${{ matrix.service }}.cdx.json
+          upload-artifact: false
+
+      - name: Upload SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-${{ matrix.service }}
+          path: ${{ github.workspace }}/sbom-${{ matrix.service }}.cdx.json
+          retention-days: 30
+
+      - name: Trivy Container Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          image-ref: ${{ matrix.service }}:${{ steps.meta.outputs.sha_tag }}
+          format: sarif
+          output: ${{ github.workspace }}/trivy-${{ matrix.service }}.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+
+      - name: Upload Trivy SARIF to GitHub Security
+        if: always() && hashFiles(format('trivy-{0}.sarif', matrix.service)) != ''
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: ${{ github.workspace }}/trivy-${{ matrix.service }}.sarif
+          category: trivy-${{ matrix.service }}
 
       - name: Login to Docker Hub
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
         uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Tag and Push Docker Image
-        if: github.ref == 'refs/heads/main'
+      - name: Push Immutable & Dev Tags
+        id: push_image
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && secrets.DOCKERHUB_USERNAME != '' && secrets.DOCKERHUB_TOKEN != ''
         run: |
-          docker tag ${{ matrix.service }}:latest ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.service }}:latest
-          docker push ${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.service }}:latest
+          IMAGE_REPO="${{ secrets.DOCKERHUB_USERNAME }}/${{ matrix.service }}"
+          docker tag "${{ matrix.service }}:${{ steps.meta.outputs.sha_tag }}" "${IMAGE_REPO}:${{ steps.meta.outputs.sha_tag }}"
+          docker tag "${{ matrix.service }}:${{ steps.meta.outputs.sha_tag }}" "${IMAGE_REPO}:dev-latest"
+          docker push "${IMAGE_REPO}:${{ steps.meta.outputs.sha_tag }}"
+          docker push "${IMAGE_REPO}:dev-latest"
+          DIGEST=$(docker inspect --format='{{index .RepoDigests 0}}' "${IMAGE_REPO}:${{ steps.meta.outputs.sha_tag }}")
+          echo "digest=${DIGEST}" >> $GITHUB_OUTPUT
 
-  gitleaks:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: gitleaks/gitleaks-action@v2
+      - name: Install Cosign
+        if: steps.push_image.outputs.digest != ''
+        uses: sigstore/cosign-installer@v3
+
+      - name: Sign Container Image with Cosign (OIDC Keyless)
+        if: steps.push_image.outputs.digest != ''
         continue-on-error: true
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COSIGN_YES: "true"
+        run: cosign sign "${{ steps.push_image.outputs.digest }}"

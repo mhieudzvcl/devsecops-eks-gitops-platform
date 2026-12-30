@@ -1,0 +1,57 @@
+name: devsecops-dast-zap
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+    inputs:
+      target_url:
+        description: "Target gateway URL for OWASP ZAP Baseline scan"
+        required: false
+        default: "http://localhost:8080/api/v1/health"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  owasp-zap-baseline:
+    name: OWASP ZAP Baseline DAST Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start Ephemeral Local Stack (when targeting localhost)
+        if: ${{ github.event.inputs.target_url == '' || contains(github.event.inputs.target_url, 'localhost') }}
+        run: |
+          cp .env.example .env
+          docker compose up -d --build mongo auth-service user-service product-service order-service notification-service api-gateway
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:8080/api/v1/health; then
+              echo "API Gateway healthy!"
+              break
+            fi
+            sleep 3
+          done
+
+      - name: Run OWASP ZAP Baseline Scan
+        uses: zaproxy/action-baseline@v0.12.0
+        continue-on-error: true
+        with:
+          target: ${{ github.event.inputs.target_url || 'http://localhost:8080/api/v1/health' }}
+          cmd_options: "-a -j"
+          fail_action: false
+
+      - name: Upload ZAP Security Report
+        if: always() && hashFiles('report_html.html') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-zap-dast-report
+          path: |
+            report_html.html
+            report_md.md
+          retention-days: 14
+
+      - name: Tear Down Local Stack
+        if: always() && (github.event.inputs.target_url == '' || contains(github.event.inputs.target_url, 'localhost'))
+        run: docker compose down -v

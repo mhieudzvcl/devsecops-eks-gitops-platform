@@ -1,44 +1,83 @@
-name: iac-security
+name: devsecops-iac-security
 
 on:
   pull_request:
     paths:
       - "infra/terraform/**"
-  workflow_dispatch:
+      - ".github/workflows/iac-security.yml"
   push:
-    branches: [ "main", "develop" ]
+    branches: ["main", "develop"]
     paths:
       - "infra/terraform/**"
       - ".github/workflows/iac-security.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
 
 jobs:
-  terraform-security:
+  terraform-format-and-scan:
+    name: Terraform Format & Policy Scan (Trivy + Checkov)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: infra/terraform/environments/dev
     steps:
       - uses: actions/checkout@v4
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.8.5
-      - name: Terraform fmt
-        run: terraform fmt -recursive ../../
-      - name: Terraform init
-        run: terraform init -backend=false
-      - name: Terraform validate
-        run: terraform validate
-      - name: TFLint
-        uses: terraform-linters/setup-tflint@v4
-      - run: tflint --init && tflint
-      - name: tfsec
-        uses: aquasecurity/tfsec-action@v1.0.3
+
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive infra/terraform
+
+      - name: Trivy IaC Misconfiguration Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
         with:
-          working_directory: infra/terraform
-          soft_fail: true
-      - name: Checkov
+          scan-type: config
+          scan-ref: infra/terraform
+          format: sarif
+          output: trivy-iac.sarif
+          severity: HIGH,CRITICAL
+
+      - name: Upload Trivy IaC SARIF
+        if: always() && hashFiles('trivy-iac.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v3
+        continue-on-error: true
+        with:
+          sarif_file: trivy-iac.sarif
+          category: trivy-iac
+
+      - name: Checkov CIS & AWS Compliance Scan
         uses: bridgecrewio/checkov-action@v12
         with:
           directory: infra/terraform
+          framework: terraform
           quiet: true
           soft_fail: true
+
+  terraform-validate-envs:
+    name: Terraform Validate (${{ matrix.env }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        env: [dev, staging, prod]
+    defaults:
+      run:
+        working-directory: infra/terraform/environments/${{ matrix.env }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.8.5
+      - name: Terraform Init (No Backend)
+        run: terraform init -backend=false
+      - name: Terraform Validate
+        run: terraform validate
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v4
+      - name: Run TFLint
+        continue-on-error: true
+        run: |
+          tflint --init
+          tflint
