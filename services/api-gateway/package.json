@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@nestjs/cli": "^10.4.8",
-    "@nestjs/schematics": "^10.1.4",
+    "@nestjs/schematics": "^12.1.0",
     "@types/express": "^5.0.0",
     "@types/jsonwebtoken": "^9.0.7",
     "@types/node": "^22.10.2",
