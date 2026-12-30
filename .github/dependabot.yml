@@ -1,0 +1,49 @@
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "security"
+      - "ci-cd"
+
+  - package-ecosystem: "terraform"
+    directory: "/infra/terraform/environments/dev"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "security"
+      - "terraform"
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/services/api-gateway"
+      - "/services/auth-service"
+      - "/services/user-service"
+      - "/services/product-service"
+      - "/services/order-service"
+      - "/services/notification-service"
+      - "/apps/frontend-web"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "security"
+      - "containers"
+
+  - package-ecosystem: "npm"
+    directories:
+      - "/"
+      - "/apps/frontend-web"
+      - "/services/api-gateway"
+      - "/services/auth-service"
+      - "/services/user-service"
+      - "/services/product-service"
+      - "/services/order-service"
+      - "/services/notification-service"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 10
+    labels:
+      - "security"
+      - "dependencies"

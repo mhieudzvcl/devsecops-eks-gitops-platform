@@ -1,0 +1,11 @@
+# Code ownership rules for DevSecOps governance
+* @mhieudzvcl
+
+# Security-critical paths require maintainer review
+/.github/workflows/ @mhieudzvcl
+/gitops/security/ @mhieudzvcl
+/gitops/argocd/ @mhieudzvcl
+/gitops/apps/overlays/prod/ @mhieudzvcl
+/infra/terraform/ @mhieudzvcl
+SECURITY.md @mhieudzvcl
+.gitleaks.toml @mhieudzvcl

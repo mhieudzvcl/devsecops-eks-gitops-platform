@@ -1,0 +1,31 @@
+title = "DevSecOps EKS GitOps Platform - Gitleaks Rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "kubernetes-hardcoded-jwt-secret"
+description = "Detect hardcoded JWT secrets in Kubernetes manifests or env files"
+regex = '''(?i)JWT_SECRET["']?\s*[:=]\s*["']?(?!replace_with|change_me|\$\{)[A-Za-z0-9_\-\.!@#$%^&*]{12,}'''
+tags = ["secret", "kubernetes", "jwt"]
+
+[[rules]]
+id = "mongodb-uri-with-credentials"
+description = "Detect MongoDB connection strings containing embedded credentials"
+regex = '''mongodb(\+srv)?://[^:\s]+:[^@\s]+@[^\s"']+'''
+tags = ["secret", "database", "mongodb"]
+
+[allowlist]
+description = "Allow safe example templates and documentation placeholders"
+paths = [
+  '''^\.env\.example$''',
+  '''^docs/.*\.md$''',
+  '''^README\.md$''',
+  '''^gitops/apps/overlays/dev/app-secrets\.yaml$''',
+  '''^gitops/security/external-secrets\.yaml$''',
+  '''^tests/.*\.js$'''
+]
+regexes = [
+  '''replace_with_[a-z0-9_]+''',
+  '''CHANGE_ME_[A-Z0-9_]+'''
+]
