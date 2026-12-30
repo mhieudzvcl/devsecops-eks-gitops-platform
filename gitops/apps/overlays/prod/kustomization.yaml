@@ -1,0 +1,45 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devsecops-prod
+labels:
+  - pairs:
+      environment: prod
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - resource-quota.yaml
+  - external-secret.yaml
+  - ingress.yaml
+  - ../../base
+patches:
+  - path: patches/ha-scaling.yaml
+replicas:
+  - name: api-gateway
+    count: 3
+  - name: auth-service
+    count: 3
+  - name: user-service
+    count: 2
+  - name: product-service
+    count: 3
+  - name: order-service
+    count: 3
+  - name: notification-service
+    count: 2
+  - name: frontend-web
+    count: 3
+images:
+  - name: humhieu/api-gateway
+    newTag: v1.0.0
+  - name: humhieu/auth-service
+    newTag: v1.0.0
+  - name: humhieu/user-service
+    newTag: v1.0.0
+  - name: humhieu/product-service
+    newTag: v1.0.0
+  - name: humhieu/order-service
+    newTag: v1.0.0
+  - name: humhieu/notification-service
+    newTag: v1.0.0
+  - name: humhieu/frontend-web
+    newTag: v1.0.0

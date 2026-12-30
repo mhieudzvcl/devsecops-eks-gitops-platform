@@ -1,0 +1,43 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devsecops-dev
+labels:
+  - pairs:
+      environment: dev
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - resource-quota.yaml
+  - app-secrets.yaml
+  - ingress.yaml
+  - ../../base
+replicas:
+  - name: api-gateway
+    count: 1
+  - name: auth-service
+    count: 1
+  - name: user-service
+    count: 1
+  - name: product-service
+    count: 1
+  - name: order-service
+    count: 1
+  - name: notification-service
+    count: 1
+  - name: frontend-web
+    count: 1
+images:
+  - name: humhieu/api-gateway
+    newTag: dev-latest
+  - name: humhieu/auth-service
+    newTag: dev-latest
+  - name: humhieu/user-service
+    newTag: dev-latest
+  - name: humhieu/product-service
+    newTag: dev-latest
+  - name: humhieu/order-service
+    newTag: dev-latest
+  - name: humhieu/notification-service
+    newTag: dev-latest
+  - name: humhieu/frontend-web
+    newTag: dev-latest

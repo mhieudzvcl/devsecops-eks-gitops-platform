@@ -1,10 +1,12 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: thesis-dev
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: devsecops-eks-gitops-platform
+      app.kubernetes.io/managed-by: argocd
+    includeSelectors: false
 resources:
-  - namespace.yaml
-  - app-secrets.yaml
-  - ingress.yaml
+  - serviceaccounts.yaml
   - frontend-web.yaml
   - api-gateway.yaml
   - auth-service.yaml

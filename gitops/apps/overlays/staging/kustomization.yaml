@@ -1,0 +1,43 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: devsecops-staging
+labels:
+  - pairs:
+      environment: staging
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - resource-quota.yaml
+  - external-secret.yaml
+  - ingress.yaml
+  - ../../base
+replicas:
+  - name: api-gateway
+    count: 2
+  - name: auth-service
+    count: 2
+  - name: user-service
+    count: 2
+  - name: product-service
+    count: 2
+  - name: order-service
+    count: 2
+  - name: notification-service
+    count: 2
+  - name: frontend-web
+    count: 2
+images:
+  - name: humhieu/api-gateway
+    newTag: v1.0.0-rc1
+  - name: humhieu/auth-service
+    newTag: v1.0.0-rc1
+  - name: humhieu/user-service
+    newTag: v1.0.0-rc1
+  - name: humhieu/product-service
+    newTag: v1.0.0-rc1
+  - name: humhieu/order-service
+    newTag: v1.0.0-rc1
+  - name: humhieu/notification-service
+    newTag: v1.0.0-rc1
+  - name: humhieu/frontend-web
+    newTag: v1.0.0-rc1
