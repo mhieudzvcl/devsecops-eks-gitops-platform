@@ -1,0 +1,12 @@
+# Copy to backend.tf and populate with your S3 bucket and DynamoDB lock table
+# for encrypted, team-safe remote Terraform state management.
+#
+# terraform {
+#   backend "s3" {
+#     bucket         = "devsecops-eks-gitops-tfstate"
+#     key            = "environments/dev/terraform.tfstate"
+#     region         = "ap-southeast-1"
+#     dynamodb_table = "devsecops-eks-gitops-tflocks"
+#     encrypt        = true
+#   }
+# }
