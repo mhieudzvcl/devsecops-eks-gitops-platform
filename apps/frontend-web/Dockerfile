@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.7
-FROM node:20.18-alpine AS builder
+FROM node:26.15-alpine AS builder
 WORKDIR /app
 
 ARG VITE_API_BASE=http://localhost:8080
