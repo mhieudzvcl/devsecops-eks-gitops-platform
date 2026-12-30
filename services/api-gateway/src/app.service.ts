@@ -10,12 +10,19 @@ const mapUrl = {
 
 @Injectable()
 export class AppService {
-  private async request(method: string, url: string, body?: unknown, auth?: string) {
+  private async request(
+    method: string,
+    url: string,
+    body?: unknown,
+    auth?: string,
+    requestId?: string
+  ) {
     const resp = await fetch(url, {
       method,
       headers: {
         "content-type": "application/json",
-        ...(auth ? { authorization: auth } : {})
+        ...(auth ? { authorization: auth } : {}),
+        ...(requestId ? { "x-request-id": requestId } : {})
       },
       ...(body ? { body: JSON.stringify(body) } : {})
     });
@@ -26,23 +33,23 @@ export class AppService {
     return { service: "api-gateway", status: "ok", timestamp: new Date().toISOString() };
   }
 
-  auth(path: string, body?: unknown, method = "POST") {
-    return this.request(method, `${mapUrl.auth}${path}`, body);
+  auth(path: string, body?: unknown, method = "POST", requestId?: string) {
+    return this.request(method, `${mapUrl.auth}${path}`, body, undefined, requestId);
   }
 
-  user(path: string, auth?: string, body?: unknown, method = "GET") {
-    return this.request(method, `${mapUrl.user}${path}`, body, auth);
+  user(path: string, auth?: string, body?: unknown, method = "GET", requestId?: string) {
+    return this.request(method, `${mapUrl.user}${path}`, body, auth, requestId);
   }
 
-  product(path: string, auth?: string, body?: unknown, method = "GET") {
-    return this.request(method, `${mapUrl.product}${path}`, body, auth);
+  product(path: string, auth?: string, body?: unknown, method = "GET", requestId?: string) {
+    return this.request(method, `${mapUrl.product}${path}`, body, auth, requestId);
   }
 
-  order(path: string, auth?: string, body?: unknown, method = "GET") {
-    return this.request(method, `${mapUrl.order}${path}`, body, auth);
+  order(path: string, auth?: string, body?: unknown, method = "GET", requestId?: string) {
+    return this.request(method, `${mapUrl.order}${path}`, body, auth, requestId);
   }
 
-  notification(path: string, auth?: string, body?: unknown, method = "GET") {
-    return this.request(method, `${mapUrl.notification}${path}`, body, auth);
+  notification(path: string, auth?: string, body?: unknown, method = "GET", requestId?: string) {
+    return this.request(method, `${mapUrl.notification}${path}`, body, auth, requestId);
   }
 }

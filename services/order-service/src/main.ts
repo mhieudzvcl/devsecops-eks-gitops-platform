@@ -13,6 +13,7 @@ let totalRequests = 0;
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
   app.setGlobalPrefix("api/v1");
   app.useGlobalPipes(
     new ValidationPipe({
@@ -24,8 +25,16 @@ async function bootstrap() {
   app.useGlobalFilters(new HttpExceptionFilter());
 
   const express = app.getHttpAdapter().getInstance();
+  express.disable("x-powered-by");
 
-  express.use((req, res, next) => {
+  express.use((_req: any, res: any, next: any) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
+
+  express.use((req: any, res: any, next: any) => {
     const requestId = req.headers["x-request-id"] || randomUUID();
     req.requestId = requestId;
     res.setHeader("x-request-id", requestId);
@@ -57,7 +66,15 @@ async function bootstrap() {
     next();
   });
 
-  express.get("/metrics", (_req, res) => {
+  express.get("/api/v1/ready", (_req: any, res: any) => {
+    res.status(200).json({
+      service: "order-service",
+      status: "ready",
+      uptimeSec: Math.floor(process.uptime())
+    });
+  });
+
+  express.get("/metrics", (_req: any, res: any) => {
     const cpu = process.cpuUsage();
     const mem = process.memoryUsage();
     const lines = [
@@ -104,7 +121,7 @@ async function bootstrap() {
   const config = new DocumentBuilder()
     .setTitle("order-service API")
     .setDescription("OpenAPI contract for order-service")
-    .setVersion("1.0.0")
+    .setVersion("1.1.0")
     .addBearerAuth()
     .build();
 

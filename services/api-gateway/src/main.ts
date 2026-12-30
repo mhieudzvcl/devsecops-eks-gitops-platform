@@ -7,25 +7,83 @@ import { TransformInterceptor } from "./common/transform.interceptor";
 import { HttpExceptionFilter } from "./common/http-exception.filter";
 
 type PathMetric = { count: number; sumMs: number; maxMs: number };
+type RateBucket = { count: number; resetAt: number };
+
 const pathMetrics = new Map<string, PathMetric>();
 const statusCounters = new Map<string, number>();
+const rateBuckets = new Map<string, RateBucket>();
 let totalRequests = 0;
+let rateLimitBlockedTotal = 0;
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
-  app.enableCors();
+  const corsOrigin = process.env.CORS_ORIGIN || "*";
+  app.enableCors({
+    origin: corsOrigin === "*" ? true : corsOrigin.split(",").map((o) => o.trim()),
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "x-request-id"]
+  });
+  app.enableShutdownHooks();
   app.setGlobalPrefix("api/v1");
-  app.useGlobalPipes(new ValidationPipe());
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true,
+      transform: true
+    })
+  );
   app.useGlobalInterceptors(new TransformInterceptor());
   app.useGlobalFilters(new HttpExceptionFilter());
 
-  const expressAdapter = app.getHttpAdapter().getInstance();
-  expressAdapter.use(require('express').json({ limit: '10mb' }));
-  expressAdapter.use(require('express').urlencoded({ limit: '10mb', extended: true }));
-
   const express = app.getHttpAdapter().getInstance();
+  express.disable("x-powered-by");
+  express.use(require("express").json({ limit: "10mb" }));
+  express.use(require("express").urlencoded({ limit: "10mb", extended: true }));
 
-  express.use((req, res, next) => {
+  // HTTP Security Headers (DevSecOps baseline)
+  express.use((_req: any, res: any, next: any) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Permissions-Policy", "geolocation=(), microphone=(), camera=()");
+    if (process.env.NODE_ENV === "production") {
+      res.setHeader("Strict-Transport-Security", "max-age=63072000; includeSubDomains; preload");
+    }
+    next();
+  });
+
+  // In-memory sliding-window Rate Limiter for Edge Protection
+  const rateWindowMs = Number(process.env.RATE_LIMIT_WINDOW_MS || "60000");
+  const rateMax = Number(process.env.RATE_LIMIT_MAX_REQUESTS || "300");
+  express.use((req: any, res: any, next: any) => {
+    const path = req.path || "";
+    if (path === "/metrics" || path === "/api/v1/health" || path === "/api/v1/ready") {
+      return next();
+    }
+    const clientIp = String(req.headers["x-forwarded-for"] || req.ip || "unknown").split(",")[0].trim();
+    const now = Date.now();
+    const existing = rateBuckets.get(clientIp);
+    if (!existing || now > existing.resetAt) {
+      rateBuckets.set(clientIp, { count: 1, resetAt: now + rateWindowMs });
+      res.setHeader("X-RateLimit-Limit", String(rateMax));
+      res.setHeader("X-RateLimit-Remaining", String(Math.max(0, rateMax - 1)));
+      return next();
+    }
+    existing.count += 1;
+    res.setHeader("X-RateLimit-Limit", String(rateMax));
+    res.setHeader("X-RateLimit-Remaining", String(Math.max(0, rateMax - existing.count)));
+    if (existing.count > rateMax) {
+      rateLimitBlockedTotal += 1;
+      res.setHeader("Retry-After", String(Math.ceil((existing.resetAt - now) / 1000)));
+      return res.status(429).json({
+        statusCode: 429,
+        message: "Too many requests, please retry later."
+      });
+    }
+    return next();
+  });
+
+  // Request correlation ID & structured JSON logging
+  express.use((req: any, res: any, next: any) => {
     const requestId = req.headers["x-request-id"] || randomUUID();
     req.requestId = requestId;
     res.setHeader("x-request-id", requestId);
@@ -57,7 +115,16 @@ async function bootstrap() {
     next();
   });
 
-  express.get("/metrics", (_req, res) => {
+  // Kubernetes Readiness Probe endpoint
+  express.get("/api/v1/ready", (_req: any, res: any) => {
+    res.status(200).json({
+      service: "api-gateway",
+      status: "ready",
+      uptimeSec: Math.floor(process.uptime())
+    });
+  });
+
+  express.get("/metrics", (_req: any, res: any) => {
     const cpu = process.cpuUsage();
     const mem = process.memoryUsage();
     const lines = [
@@ -76,6 +143,9 @@ async function bootstrap() {
       "# HELP app_requests_total Total requests handled by service",
       "# TYPE app_requests_total counter",
       `app_requests_total{service="api-gateway"} ${totalRequests}`,
+      "# HELP app_rate_limit_blocked_total Total requests blocked by edge rate limiter",
+      "# TYPE app_rate_limit_blocked_total counter",
+      `app_rate_limit_blocked_total{service="api-gateway"} ${rateLimitBlockedTotal}`,
       "# HELP app_request_duration_ms_sum Sum of request duration in ms by route",
       "# TYPE app_request_duration_ms_sum counter",
       "# HELP app_request_duration_ms_count Count of requests by route",
@@ -101,10 +171,14 @@ async function bootstrap() {
     res.send(lines.join("\n"));
   });
 
+  if (process.env.NODE_ENV === "production" && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 16)) {
+    console.warn(JSON.stringify({ service: "api-gateway", level: "warn", msg: "JWT_SECRET is missing or shorter than 16 characters" }));
+  }
+
   const config = new DocumentBuilder()
     .setTitle("api-gateway API")
-    .setDescription("OpenAPI contract for api-gateway")
-    .setVersion("1.0.0")
+    .setDescription("Hardened OpenAPI contract for api-gateway")
+    .setVersion("1.1.0")
     .addBearerAuth()
     .build();
 
