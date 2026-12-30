@@ -1,89 +1,214 @@
-version: "3.9"
 services:
   mongo:
-    image: mongo:7
+    image: mongo:7.0
+    restart: unless-stopped
     ports:
       - "27017:27017"
     volumes:
       - mongo_data:/data/db
+    networks:
+      - data_net
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    security_opt:
+      - no-new-privileges:true
 
   api-gateway:
     build: ./services/api-gateway
+    restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8080
-
       - AUTH_SERVICE_URL=http://auth-service:8081
       - USER_SERVICE_URL=http://user-service:8082
       - PRODUCT_SERVICE_URL=http://product-service:8083
       - ORDER_SERVICE_URL=http://order-service:8084
       - NOTIFICATION_SERVICE_URL=http://notification-service:8085
       - JWT_SECRET=${JWT_SECRET}
+      - RATE_LIMIT_WINDOW_MS=${RATE_LIMIT_WINDOW_MS:-60000}
+      - RATE_LIMIT_MAX_REQUESTS=${RATE_LIMIT_MAX_REQUESTS:-120}
+      - CORS_ORIGIN=${CORS_ORIGIN:-*}
+    networks:
+      - frontend_net
+      - backend_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     depends_on:
-      - auth-service
-      - user-service
-      - product-service
-      - order-service
-      - notification-service
+      auth-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      product-service:
+        condition: service_healthy
+      order-service:
+        condition: service_healthy
+      notification-service:
+        condition: service_healthy
 
   auth-service:
     build: ./services/auth-service
-    ports: ["8081:8081"]
+    restart: unless-stopped
+    ports:
+      - "8081:8081"
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8081
-      - MONGO_URI=${MONGO_URI}
+      - MONGO_URI=${MONGO_URI:-mongodb://mongo:27017}
       - DB_NAME=auth_db
       - JWT_SECRET=${JWT_SECRET}
-    depends_on: [mongo]
+    networks:
+      - backend_net
+      - data_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      mongo:
+        condition: service_healthy
 
   user-service:
     build: ./services/user-service
-    ports: ["8082:8082"]
+    restart: unless-stopped
+    ports:
+      - "8082:8082"
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8082
-      - MONGO_URI=${MONGO_URI}
+      - MONGO_URI=${MONGO_URI:-mongodb://mongo:27017}
       - DB_NAME=user_db
-    depends_on: [mongo]
+    networks:
+      - backend_net
+      - data_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      mongo:
+        condition: service_healthy
 
   product-service:
     build: ./services/product-service
-    ports: ["8083:8083"]
+    restart: unless-stopped
+    ports:
+      - "8083:8083"
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8083
-      - MONGO_URI=${MONGO_URI}
+      - MONGO_URI=${MONGO_URI:-mongodb://mongo:27017}
       - DB_NAME=product_db
-    depends_on: [mongo]
+    networks:
+      - backend_net
+      - data_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      mongo:
+        condition: service_healthy
 
   order-service:
     build: ./services/order-service
-    ports: ["8084:8084"]
+    restart: unless-stopped
+    ports:
+      - "8084:8084"
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8084
-      - MONGO_URI=${MONGO_URI}
+      - MONGO_URI=${MONGO_URI:-mongodb://mongo:27017}
       - DB_NAME=order_db
       - NOTIFICATION_SERVICE_URL=http://notification-service:8085
-    depends_on: [mongo]
+    networks:
+      - backend_net
+      - data_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      mongo:
+        condition: service_healthy
 
   notification-service:
     build: ./services/notification-service
-    ports: ["8085:8085"]
+    restart: unless-stopped
+    ports:
+      - "8085:8085"
     environment:
+      - NODE_ENV=${NODE_ENV:-development}
       - PORT=8085
-      - MONGO_URI=${MONGO_URI}
+      - MONGO_URI=${MONGO_URI:-mongodb://mongo:27017}
       - DB_NAME=notification_db
-    depends_on: [mongo]
+    networks:
+      - backend_net
+      - data_net
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      mongo:
+        condition: service_healthy
 
   frontend-web:
-    build: ./apps/frontend-web
-    ports: ["3000:3000"]
-    volumes:
-      - ./apps/frontend-web:/app
-      - /app/node_modules
-    environment:
-      - VITE_API_BASE=http://localhost:8080
+    build:
+      context: ./apps/frontend-web
+      args:
+        VITE_API_BASE: ${VITE_API_BASE:-http://localhost:8080}
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    networks:
+      - frontend_net
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+      - /var/run
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     depends_on:
-      - api-gateway
+      api-gateway:
+        condition: service_healthy
+
+networks:
+  frontend_net:
+    driver: bridge
+  backend_net:
+    driver: bridge
+  data_net:
+    driver: bridge
+    internal: true
 
 volumes:
   mongo_data:

@@ -1,14 +1,32 @@
-FROM node:20-alpine AS builder
+# syntax=docker/dockerfile:1.7
+FROM node:20.18-alpine AS builder
 WORKDIR /app
+
 COPY package*.json nest-cli.json tsconfig.json ./
-RUN npm install
+RUN npm install --no-audit --no-fund
 COPY src ./src
 RUN npm run build
 
-FROM node:20-alpine
+FROM node:20.18-alpine AS runtime
+LABEL org.opencontainers.image.title="api-gateway" \
+      org.opencontainers.image.description="Hardened NestJS API Gateway for DevSecOps EKS GitOps Platform" \
+      org.opencontainers.image.source="https://github.com/mhieudzvcl/devsecops-eks-gitops-platform"
+
+RUN apk add --no-cache dumb-init
+
+ENV NODE_ENV=production \
+    PORT=8080
+
 WORKDIR /app
-COPY --from=builder /app/package*.json ./
-RUN npm install --omit=dev
-COPY --from=builder /app/dist ./dist
+COPY --from=builder --chown=node:node /app/package*.json ./
+RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY --from=builder --chown=node:node /app/dist ./dist
+
+USER node
 EXPOSE 8080
-CMD ["npm", "start"]
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8080/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+ENTRYPOINT ["dumb-init", "--"]
+CMD ["node", "dist/main.js"]
