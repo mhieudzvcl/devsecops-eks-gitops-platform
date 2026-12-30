@@ -1,0 +1,58 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: devsecops-microservices-envs
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - list:
+        elements:
+          - env: dev
+            namespace: devsecops-dev
+            autoPrune: "true"
+            selfHeal: "true"
+          - env: staging
+            namespace: devsecops-staging
+            autoPrune: "true"
+            selfHeal: "true"
+          - env: prod
+            namespace: devsecops-prod
+            autoPrune: "false"
+            selfHeal: "true"
+  template:
+    metadata:
+      name: "devsecops-{{.env}}"
+      namespace: argocd
+      labels:
+        environment: "{{.env}}"
+        app.kubernetes.io/part-of: devsecops-eks-gitops-platform
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io
+    spec:
+      project: platform-apps
+      source:
+        repoURL: https://github.com/mhieudzvcl/devsecops-eks-gitops-platform.git
+        targetRevision: main
+        path: "gitops/apps/overlays/{{.env}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{.namespace}}"
+      syncPolicy:
+        automated:
+          prune: "{{.autoPrune}}"
+          selfHeal: "{{.selfHeal}}"
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+          - PrunePropagationPolicy=foreground
+          - PruneLast=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 3m

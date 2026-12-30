@@ -1,0 +1,90 @@
+# Scoped ArgoCD AppProjects implementing least-privilege GitOps boundaries
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-apps
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: Application workloads isolated across dev, staging, and prod namespaces
+  sourceRepos:
+    - https://github.com/mhieudzvcl/devsecops-eks-gitops-platform.git
+  destinations:
+    - namespace: devsecops-dev
+      server: https://kubernetes.default.svc
+    - namespace: devsecops-staging
+      server: https://kubernetes.default.svc
+    - namespace: devsecops-prod
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
+  syncWindows:
+    - kind: allow
+      schedule: "* * * * *"
+      duration: 24h
+      applications:
+        - "devsecops-*"
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-security
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: Security control plane, RBAC governance, External Secrets, and Kyverno policies
+  sourceRepos:
+    - https://github.com/mhieudzvcl/devsecops-eks-gitops-platform.git
+  destinations:
+    - namespace: devsecops-security
+      server: https://kubernetes.default.svc
+    - namespace: devsecops-dev
+      server: https://kubernetes.default.svc
+    - namespace: devsecops-staging
+      server: https://kubernetes.default.svc
+    - namespace: devsecops-prod
+      server: https://kubernetes.default.svc
+    - namespace: "*"
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding
+    - group: kyverno.io
+      kind: ClusterPolicy
+    - group: external-secrets.io
+      kind: ClusterSecretStore
+---
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform-observability
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
+spec:
+  description: Multi-namespace Prometheus, Alertmanager, Grafana, Loki, and Promtail stack
+  sourceRepos:
+    - https://github.com/mhieudzvcl/devsecops-eks-gitops-platform.git
+  destinations:
+    - namespace: observability
+      server: https://kubernetes.default.svc
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRoleBinding

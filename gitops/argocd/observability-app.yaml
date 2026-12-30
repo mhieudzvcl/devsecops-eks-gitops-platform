@@ -1,12 +1,19 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: thesis-observability
+  name: devsecops-observability
   namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+  labels:
+    app.kubernetes.io/part-of: devsecops-eks-gitops-platform
+    app.kubernetes.io/component: observability
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
+  project: platform-observability
   source:
-    repoURL: https://github.com/mhieudzvcl/NT114.Q21.git
+    repoURL: https://github.com/mhieudzvcl/devsecops-eks-gitops-platform.git
     targetRevision: main
     path: gitops/observability
   destination:
@@ -19,3 +26,9 @@ spec:
     syncOptions:
       - CreateNamespace=true
       - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 2m
